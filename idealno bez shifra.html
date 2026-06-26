@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>⚔️ KOSIR NAVIGATION — Tactical GCS (Mil-Spec Refactored)</title>
+  
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <script src="https://api-maps.yandex.ru/2.1/?lang=ru_RU" type="text/javascript"></script>
+
+  <style>
+    :root { 
+      --bg: #050b14; --card: #0b1528; --primary: #00f0ff; --success: #00ff66; 
+      --warn: #ffb700; --danger: #ff003c; --text: #e1e7f0; --muted: #4e6178; --border: #162c46; 
+    }
+    * { box-sizing: border-box; touch-action: manipulation; }
+    body { font-family: monospace, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 12px; max-width: 1800px; margin-inline: auto; }
+    
+    .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; border-bottom: 2px solid var(--border); padding-bottom: 8px; }
+    .logo-text { font-size: 1.4rem; font-weight: 900; letter-spacing: 2px; color: var(--primary); text-shadow: 0 0 10px rgba(0,240,255,0.4); }
+    .badge { background: #162c46; color: var(--text); padding: 5px 14px; border-radius: 2px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--border); }
+    .badge.warn { background: rgba(255, 183, 0, 0.15); color: var(--warn); border-color: var(--warn); }
+    .badge.succ { background: rgba(0, 255, 102, 0.15); color: var(--success); border-color: var(--success); }
+
+    .deployment-bar { display: flex; flex-wrap: wrap; gap: 8px; background: #0c1a30; border: 1px solid var(--border); padding: 8px; margin-bottom: 12px; border-radius: 4px; align-items: center; }
+    .deploy-label { font-size: 0.7rem; font-weight: bold; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-right: 4px; }
+
+    .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media(min-width: 1200px) { .grid { grid-template-columns: 390px 1fr; } }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 14px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); margin-bottom: 10px; position: relative; overflow: hidden;}
+    .card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--border); }
+    .card.active-card::before { background: var(--primary); }
+    
+    .card h3 { margin: 0 0 12px 0; font-size: 0.8rem; display: flex; align-items: center; justify-content: space-between; color: var(--primary); text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid var(--border); padding-bottom: 6px;}
+    
+    .maps-split-container { display: grid; grid-template-columns: 1fr; gap: 12px; position: relative; width: 100%; }
+    @media(min-width: 768px) { .maps-split-container { grid-template-columns: 1fr 1fr; } }
+    
+    .map-box { position: relative; height: 600px; border: 2px solid var(--border); overflow: hidden; background: #010409; }
+    
+    #map2d { width: 100%; height: 100%; z-index: 1; } 
+    #map3d { width: 100%; height: 100%; }
+    
+    .map-label { position: absolute; top: 8px; right: 8px; background: rgba(5,11,20,0.9); color: var(--primary); padding: 4px 10px; font-size: 0.65rem; z-index: 1000; font-weight: bold; border: 1px solid var(--primary); letter-spacing: 1px;}
+
+    .hud-overlay { position: absolute; top: 12px; left: 12px; z-index: 1000; background: rgba(11, 21, 40, 0.9); border: 1px solid var(--primary); padding: 10px; border-radius: 2px; pointer-events: none; font-size: 0.75rem; width: 230px; box-shadow: 0 0 15px rgba(0,0,0,0.5); }
+    .hud-line { display: flex; justify-content: space-between; margin-bottom: 5px; border-bottom: 1px dotted rgba(0,240,255,0.1); padding-bottom: 2px; }
+    .hud-val { font-weight: 700; color: var(--success); }
+
+    .compass-container { position: absolute; bottom: 20px; right: 20px; z-index: 1000; width: 100px; height: 100px; background: rgba(11, 21, 40, 0.9); border: 2px solid var(--primary); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .compass-rose { width: 100%; height: 100%; position: absolute; border-radius: 50%; background: repeating-conic-gradient(from 0deg, var(--border) 0deg 1deg, transparent 1deg 10deg); transition: transform 0.1s linear; }
+    .compass-arrow { font-size: 20px; z-index: 1001; transform-origin: center; color: var(--primary); }
+    .compass-wind { position: absolute; font-size: 9px; color: var(--warn); z-index: 1002; bottom: 6px; font-weight: bold; }
+
+    .btn-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; margin-top: 8px; }
+    button { 
+      background: #112237; border: 1px solid var(--border); color: var(--text); padding: 10px; 
+      font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 0.75rem; transition: all 0.15s; font-family: monospace; text-transform: uppercase;
+    }
+    button:hover { background: #1a3556; border-color: var(--primary); color: #fff; }
+    button:disabled { opacity: 0.2; cursor: not-allowed; }
+    button.pri { background: var(--primary); color: #050b14; border: none; }
+    button.pri:hover { background: #55f5ff; box-shadow: 0 0 15px rgba(0,240,255,0.6); }
+    button.sec { background: rgba(0, 255, 102, 0.1); color: var(--success); border-color: rgba(0, 255, 102, 0.4); }
+    button.dng { background: rgba(255, 0, 60, 0.1); color: var(--danger); border-color: rgba(255, 0, 60, 0.4); }
+    button.active { background: rgba(0, 240, 255, 0.2); color: var(--primary); border-color: var(--primary); text-shadow: 0 0 5px var(--primary); }
+
+    button.manual-btn { background: rgba(255, 183, 0, 0.15); color: var(--warn); border: 1px solid var(--warn); border-radius: 3px; font-size: 0.8rem; letter-spacing: 1px; padding: 6px 14px; }
+    button.manual-btn:hover { background: var(--warn); color: #050b14; box-shadow: 0 0 10px rgba(255,183,0,0.5); }
+
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 0.65rem; color: var(--muted); font-weight: bold; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px; }
+    .form-group input { width: 100%; padding: 8px; background: #050b14; border: 1px solid var(--border); color: var(--text); font-size: 0.85rem; font-weight: bold; font-family: monospace; }
+    .form-group input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 8px rgba(0,240,255,0.2); }
+    
+    .telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .tel-item { background: #050b14; padding: 6px 10px; border: 1px solid var(--border); }
+    .tel-label { font-size: 0.55rem; color: var(--muted); text-transform: uppercase; font-weight: bold; }
+    .tel-val { font-size: 1.05rem; font-weight: bold; margin-top: 1px; font-family: monospace; color: var(--text); }
+
+    .alarm-lamp {
+      display: none; background: rgba(255, 0, 60, 0.1); border: 1px solid var(--danger);
+      color: var(--danger); padding: 8px; text-align: center;
+      font-weight: bold; font-size: 0.75rem; margin-top: 8px; animation: blinker 0.8s linear infinite;
+      letter-spacing: 0.5px;
+    }
+    .alarm-tip { font-size: 0.65rem; font-weight: normal; color: var(--text); margin-top: 3px; text-transform: uppercase; }
+    @keyframes blinker { 50% { opacity: 0.3; } }
+
+    #log { max-height: 120px; overflow-y: auto; font-family: monospace; font-size: 0.7rem; background: #020612; color: #00ff66; padding: 10px; border: 1px solid var(--border); }
+    .log-item { margin-bottom: 4px; border-bottom: 1px solid #0b1528; padding-bottom: 4px; }
+    .log-item.error { color: var(--danger); font-weight: bold; }
+    .log-item.warn { color: var(--warn); font-weight: bold; }
+    .log-item.success { color: var(--primary); }
+
+    .modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(5,11,20,0.85); z-index: 2000; justify-content: center; align-items: center; padding: 16px; backdrop-filter: blur(3px); }
+    .modal { background: var(--card); border: 1px solid var(--primary); padding: 18px; max-width: 450px; width: 100%; box-shadow: 0 0 25px rgba(0,240,255,0.2); max-height: 85vh; overflow-y: auto; }
+    
+    .modal h3 { margin: 0 0 14px 0; color: var(--primary); border-bottom: 1px solid var(--border); padding-bottom: 8px; font-size: 1rem; text-transform: uppercase; letter-spacing: 1px;}
+    .manual-sect { margin-bottom: 14px; font-size: 0.75rem; line-height: 1.4; }
+    .manual-sect strong { color: var(--warn); text-transform: uppercase; display: block; margin-bottom: 4px; }
+
+    .link-distance-tag {
+      background: rgba(5, 11, 20, 0.9) !important;
+      border: 1px solid var(--primary) !important;
+      color: var(--primary) !important;
+      font-weight: bold; font-size: 9px; padding: 2px 4px; white-space: nowrap;
+    }
+    
+    .ew-glitch { animation: glitch 0.3s infinite; color: var(--danger) !important; }
+    @keyframes glitch {
+      0% { transform: translate(0) skew(0deg); }
+      20% { transform: translate(-1px, 1px) skew(-2deg); }
+      40% { transform: translate(1px, -1px) skew(3deg); }
+      100% { transform: translate(0) skew(0deg); }
+    }
+
+    .leaflet-popup-content button.pop-del-btn {
+      background: var(--danger); color: #fff; border: none; padding: 4px 8px; 
+      font-family: monospace; font-size: 11px; cursor: pointer; width: 100%; margin-top: 5px;
+    }
+    .leaflet-popup-content button.pop-del-btn:hover { background: #ff3366; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <span class="logo-text">⚡ KOSIR NAVIGATION</span>
+      <span id="statusBadge" class="badge">STANDBY</span>
+    </div>
+    <div>
+      <button id="btnOpenManual" class="manual-btn">📖 ИНСТРУКЦИЯ</button>
+    </div>
+  </div>
+
+  <div class="deployment-bar">
+    <span class="deploy-label">Развертывание сил:</span>
+    <button id="btnSetHome">🚀 Точка взлета (1)</button>
+    <button id="btnSetLand" class="sec">🛬 Точка посадки</button>
+    <button id="btnSetAntenna">📡 Антенна (∞)</button>
+    <button id="btnSetEw">⚡ Вражеский РЭБ (∞)</button>
+    <button id="btnLoadKml" style="background:#22c55e; color:#fff; border-color:#16a34a;">📁 Загрузить KML</button>
+    <input type="file" id="kmlFileInput" accept=".kml,.xml" style="display:none;">
+  </div>
+
+  <div class="grid">
+    <div class="sidebar">
+      <div class="card active-card">
+        <h3>📍 ТАКТИЧЕСКОЕ ЗАДАНИЕ</h3>
+        <div class="telemetry-grid">
+          <div class="tel-item"><div class="tel-label">Контрольные точки</div><div class="tel-val" id="wpCount">0</div></div>
+          <div class="tel-item"><div class="tel-label">Протяженность</div><div class="tel-val" id="totalDist">0.0 км</div></div>
+        </div>
+        <div class="btn-group">
+          <button id="btnDraw">✏️ Сетка Маршрута</button>
+          <button id="btnClearRoute" class="dng">🗑️ Очистить Маршрут</button>
+        </div>
+        <div class="btn-group">
+          <button id="btnStart" class="pri">▶️ ВЫЛЕТ</button>
+          <button id="btnPause" disabled>⏸️ Пауза</button>
+          <button id="btnStop" class="dng">⏹️ АВАР-СТОП</button>
+        </div>
+      </div>
+
+      <div class="card active-card">
+        <h3>📊 ТЕЛЕМЕТРИЯ БОРТА <span id="glitchIndicator" style="color:var(--danger); display:none; font-size:9px;">⚠️ РЭБ АКТИВНА</span></h3>
+        <div class="telemetry-grid">
+          <div class="tel-item"><div class="tel-label">АКБ Емкость</div><div class="tel-val" id="telBat" style="color:var(--success);">100%</div></div>
+          <div class="tel-item"><div class="tel-label">Полетное время</div><div class="tel-val" id="telBatTime" style="color:var(--success);">00:00</div></div>
+          <div class="tel-item"><div class="tel-label">Высота (ALT)</div><div class="tel-val" id="telAlt">0 м</div></div>
+          <div class="tel-item"><div class="tel-label">Путевая ск-сть</div><div class="tel-val" id="telGs">0.0 км/ч</div></div>
+          <div class="tel-item"><div class="tel-label">Уровень RSSI</div><div class="tel-val" id="telRssi" style="color:var(--success);">100%</div></div>
+          <div class="tel-item"><div class="tel-label">Перегрузка / Крен</div><div class="tel-val" id="telGForce">1.0 G</div></div>
+        </div>
+        
+        <div class="btn-group" style="margin-top:8px;">
+          <button id="btnStealth" class="dng" style="width:100%">🚫 РАДИОМОЛЧАНИЕ (STEALTH)</button>
+        </div>
+
+        <div class="alarm-lamp" id="batteryAlarm">
+          ⚠️ ТРЕВОГА КОРРЕКЦИИ ЭНЕРГИИ
+          <div class="alarm-tip" id="alarmTip">Превышение лимитов!</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>⚙️ СЛУЖЕБНЫЕ НАСТРОЙКИ</h3>
+        <div class="form-group">
+          <label>Резерв батареи, минут</label>
+          <input type="number" id="inpMaxBat" value="35">
+        </div>
+        <div class="form-group">
+          <label>Крейсерская скорость (TAS), км/ч</label>
+          <input type="number" id="inpTas" value="130">
+        </div>
+        <div class="form-group">
+          <label>Целевой эшелон высоты, м</label>
+          <input type="number" id="inpAlt" value="300">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>Метеообстановка</label>
+          <div class="btn-group">
+            <button id="btnFetchWind" class="sec">🌍 Спутник</button>
+            <button id="btnManualWind">✏️ Вручную</button>
+          </div>
+        </div>
+        <input type="hidden" id="interval" value="0.2">
+        <input type="hidden" id="minBattery" value="20">
+      </div>
+    </div>
+
+    <div class="main-panel">
+      <div class="maps-split-container">
+        <div class="map-box">
+          <div id="map2d"></div>
+          <div class="map-label">2D ТАКТИЧЕСКИЙ ОПЕРАЦИОННЫЙ ПЛАН [KOSIR MASTER]</div>
+          
+          <div class="hud-overlay">
+            <div class="hud-line">ПРОТОКОЛ: <span id="hudStatus" class="hud-val" style="color:var(--muted);">STANDBY</span></div>
+            <div class="hud-line">НАПРАВЛЕНИЕ: <span id="hudWp" class="hud-val">NONE</span></div>
+            <div class="hud-line">РАДИОЛИНИЯ: <span id="hudLos" class="hud-val">0 м</span></div>
+          </div>
+
+          <div class="compass-container">
+            <div class="compass-rose" id="compassRose"></div>
+            <div class="compass-arrow" id="compassArrow">▲</div>
+            <div class="compass-wind" id="compassWind">W: 0°</div>
+          </div>
+        </div>
+
+        <div class="map-box">
+          <div id="map3d"></div>
+          <div class="map-label">КОСМИЧЕСКИЙ ГИБРИДНЫЙ МОНИТОРИНГ [YANDEX COLD SAT]</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3>📋 КРИПТОЗАЩИЩЕННЫЙ ЛОГ ТЕРМИНАЛА KOSIR</h3>
+        <div id="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="manualModal">
+    <div class="modal" style="max-width: 550px;">
+      <h3>📖 ТАКТИЧЕСКОЕ РУКОВОДСТВО KOSIR NAVIGATION</h3>
+      <div class="manual-sect">
+        <strong>🔥 СТАБИЛЬНОСТЬ И ОПТИМИЗАЦИЯ:</strong>
+        • Интерфейс переведен на RAF отрисовку кадра.<br>
+        • Загрузка внешних KML переопределяет текущую сетку полетного задания.<br>
+        • Удаление антенн и РЭБ производится через клик по ним на карте 2D.
+      </div>
+      <div class="btn-group">
+        <button id="btnCloseManual" class="pri">ЗАКРЫТЬ</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="manualWindModal">
+    <div class="modal">
+      <h3>💨 Направление воздушных масс</h3>
+      <div class="form-group"><label>Скорость, м/с</label><input type="number" id="manualWindSpd" value="5.0" step="0.1"></div>
+      <div class="form-group"><label>Направление, град.</label><input type="number" id="manualWindDir" value="45" min="0" max="359"></div>
+      <div class="btn-group">
+        <button id="btnSaveWind" class="pri">Загрузить</button>
+        <button id="btnCancelWind">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const DOM = {
+      statusBadge: $('statusBadge'), btnSetHome: $('btnSetHome'), btnSetLand: $('btnSetLand'), btnSetAntenna: $('btnSetAntenna'),
+      btnSetEw: $('btnSetEw'), btnDraw: $('btnDraw'), btnClearRoute: $('btnClearRoute'),
+      btnStart: $('btnStart'), btnPause: $('btnPause'), btnStop: $('btnStop'),
+      telBat: $('telBat'), telBatTime: $('telBatTime'), telAlt: $('telAlt'), telGs: $('telGs'),
+      telRssi: $('telRssi'), telGForce: $('telGForce'), btnStealth: $('btnStealth'),
+      batteryAlarm: $('batteryAlarm'), alarmTip: $('alarmTip'), inpMaxBat: $('inpMaxBat'),
+      inpTas: $('inpTas'), inpAlt: $('inpAlt'), btnFetchWind: $('btnFetchWind'),
+      btnManualWind: $('btnManualWind'), log: $('log'), hudStatus: $('hudStatus'),
+      hudWp: $('hudWp'), hudLos: $('hudLos'), compassRose: $('compassRose'),
+      compassArrow: $('compassArrow'), compassWind: $('compassWind'), glitchIndicator: $('glitchIndicator'),
+      manualModal: $('manualModal'), btnOpenManual: $('btnOpenManual'), btnCloseManual: $('btnCloseManual'),
+      manualWindModal: $('manualWindModal'), btnSaveWind: $('btnSaveWind'), btnCancelWind: $('btnCancelWind'),
+      manualWindSpd: $('manualWindSpd'), manualWindDir: $('manualWindDir'), wpCount: $('wpCount'), totalDist: $('totalDist'),
+      btnLoadKml: $('btnLoadKml'), kmlFileInput: $('kmlFileInput')
+    };
+
+    const GEO = {
+      kmPerDegLat: 111.32,
+      kmPerDegLon: (lat) => 111.32 * Math.cos((lat * Math.PI) / 180),
+      toRad: (d) => (d * Math.PI) / 180,
+      toDeg: (r) => (r * 180) / Math.PI
+    };
+
+    const state = {
+      route: [],
+      position: { lat: 47.132, lon: 39.423 }, 
+      start: { lat: 47.132, lon: 39.423 },
+      land: null,
+      antennas: [{ id: 1, lat: 47.142, lon: 39.405 }], 
+      enemyJammerStations: [{ id: 1, lat: 47.122, lon: 39.455, radiusKm: 2.2 }],
+      settings: { speed: 130, altitude: 300, maxBatteryMin: 35 },
+      wind: { speed: 0, dir: 0 },
+      battery: 100, currentWpIdx: 1, totalDistance: 0, currentAlt: 0,
+      isDrawMode: false, placementMode: null, isSimulating: false, running: false, paused: false,
+      isRtlActive: false, isStealthMode: false, currentGForce: 1.0
+    };
+
+    let map2d = null, homeMarker, landMarker = null, uavMarker2d, routePolyline2d, actualTrackPolyline2d;
+    let linkLine2d, conePolyline1, conePolyline2, horizonArc2d, distanceTooltipMarker;
+    let antennaMarkersMap = new Map();
+    let ewMarkersMap = new Map();
+    let ewCirclesMap = new Map();
+    let wpMarkers2d = [];
+    let actualTrackCoords = [];
+    let yandexMap = null, yandexUavPlacemark = null, yandexRoutePolyline = null, yandexLandPlacemark = null;
+
+    let radioHorizonTimeout;
+    function debounceRadioHorizon() {
+      clearTimeout(radioHorizonTimeout);
+      radioHorizonTimeout = setTimeout(() => {
+        MapManager.updateRadioHorizonGraphics();
+      }, 40);
+    }
+
+    const CryptoEngine = {
+      key: 143,
+      encrypt(obj) {
+        const str = JSON.stringify(obj);
+        let output = '';
+        for (let i = 0; i < str.length; i++) {
+          output += String.fromCharCode(str.charCodeAt(i) ^ this.key);
+        }
+        return btoa(unescape(encodeURIComponent(output)));
+      },
+      decrypt(cipher) {
+        if (!cipher) return null;
+        try {
+          const base = decodeURIComponent(escape(atob(cipher)));
+          let output = '';
+          for (let i = 0; i < base.length; i++) {
+            output += String.fromCharCode(base.charCodeAt(i) ^ this.key);
+          }
+          return JSON.parse(output);
+        } catch (e) {
+          console.error("Ошибка дешифрования данных состояния", e);
+          return null;
+        }
+      }
+    };
+
+    const MapManager = {
+      init() {
+        if (!window.L) {
+          UIManager.log('Ошибка: Библиотека Leaflet заблокирована браузером (черный экран).', 'error');
+          return;
+        }
+
+        map2d = L.map('map2d', { zoomControl: true, attributionControl: false }).setView([state.start.lat, state.start.lon], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map2d);
+
+        homeMarker = L.marker([state.start.lat, state.start.lon], {
+          draggable: true,
+          icon: L.divIcon({
+            html: '<div style="background:#ff003c; width:16px; height:16px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 10px var(--danger);"></div>',
+            iconSize: [16, 16], iconAnchor: [8, 8]
+          })
+        }).addTo(map2d);
+
+        homeMarker.on('dragend', () => {
+          const pos = homeMarker.getLatLng();
+          state.start.lat = pos.lat; state.start.lon = pos.lng;
+          if (!state.isSimulating) state.position = { ...state.start };
+          if (yandexMap) yandexMap.setCenter([state.start.lat, state.start.lon]);
+          this.recalcRouteMetadata();
+          debounceRadioHorizon();
+          StorageEngine.save();
+        });
+
+        routePolyline2d = L.polyline([], { color: '#00f0ff', weight: 3, opacity: 0.8 }).addTo(map2d);
+        actualTrackPolyline2d = L.polyline([], { color: '#ff003c', weight: 3, opacity: 0.9, dashArray: '6, 6' }).addTo(map2d);
+        linkLine2d = L.polyline([], { color: '#ffb700', weight: 2, opacity: 0.9, dashArray: '4, 4' }).addTo(map2d);
+        conePolyline1 = L.polyline([], { color: '#ffb700', weight: 1.5, opacity: 0.4 }).addTo(map2d);
+        conePolyline2 = L.polyline([], { color: '#ffb700', weight: 1.5, opacity: 0.4 }).addTo(map2d);
+        horizonArc2d = L.polyline([], { color: '#ffb700', weight: 2.5, opacity: 0.6 }).addTo(map2d);
+        distanceTooltipMarker = L.marker([0, 0], { icon: L.divIcon({ className: 'link-distance-tag', html: '0 м', iconSize: null }) });
+
+        this.renderAntennas();
+        this.renderJammers();
+        this.renderLandMarker();
+
+        map2d.on('click', (e) => {
+          if (state.placementMode === 'home') {
+            state.start.lat = e.latlng.lat; state.start.lon = e.latlng.lng;
+            homeMarker.setLatLng(e.latlng);
+            if (!state.isSimulating) state.position = { ...state.start };
+            UIManager.log('Точка взлета перенесена.', 'success');
+            UIManager.setPlacementMode(null);
+            debounceRadioHorizon();
+            StorageEngine.save();
+          } else if (state.placementMode === 'land') {
+            state.land = { lat: e.latlng.lat, lon: e.latlng.lng };
+            this.renderLandMarker();
+            UIManager.log('Точка посадки (RTL) успешно задана на карте.', 'success');
+            UIManager.setPlacementMode(null);
+            StorageEngine.save();
+          } else if (state.placementMode === 'antenna') {
+            const id = Date.now();
+            state.antennas.push({ id, lat: e.latlng.lat, lon: e.latlng.lng });
+            this.createAntenna(state.antennas[state.antennas.length - 1]);
+            UIManager.log('Установлена новая антенна.', 'success');
+            UIManager.setPlacementMode(null);
+            debounceRadioHorizon();
+            StorageEngine.save();
+          } else if (state.placementMode === 'ew') {
+            const id = Date.now();
+            state.enemyJammerStations.push({ id, lat: e.latlng.lat, lon: e.latlng.lng, radiusKm: 2.2 });
+            this.createJammer(state.enemyJammerStations[state.enemyJammerStations.length - 1]);
+            UIManager.log('Выставлен сектор РЭБ.', 'warn');
+            UIManager.setPlacementMode(null);
+            StorageEngine.save();
+          } else if (state.isDrawMode) {
+            this.addWaypoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+          }
+        });
+      },
+
+      renderLandMarker() {
+        if (!map2d) return;
+        if (landMarker) { map2d.removeLayer(landMarker); landMarker = null; }
+        if (yandexMap && yandexLandPlacemark) { yandexMap.geoObjects.remove(yandexLandPlacemark); yandexLandPlacemark = null; }
+
+        if (!state.land) return;
+
+        landMarker = L.marker([state.land.lat, state.land.lon], {
+          draggable: true,
+          icon: L.divIcon({
+            html: '<div style="background:#00ff66; width:20px; height:20px; border-radius:50%; border:2px solid #fff; display:flex; align-items:center; justify-content:center; box-shadow:0 0 10px var(--success); font-size:11px;">🛬</div>',
+            iconSize: [20, 20], iconAnchor: [10, 10]
+          })
+        }).addTo(map2d);
+
+        landMarker.on('dragend', () => {
+          const pos = landMarker.getLatLng();
+          state.land.lat = pos.lat; state.land.lon = pos.lng;
+          if (yandexLandPlacemark) yandexLandPlacemark.geometry.setCoordinates([pos.lat, pos.lng]);
+          StorageEngine.save();
+        });
+
+        if (yandexMap) {
+          yandexLandPlacemark = new ymaps.Placemark([state.land.lat, state.land.lon], { hintContent: 'Точка посадки (KOSIR RTL)' }, {
+            preset: 'islands#greenCircleDotIcon'
+          });
+          yandexMap.geoObjects.add(yandexLandPlacemark);
+        }
+      },
+
+      renderAntennas() {
+        if (!map2d) return;
+        antennaMarkersMap.forEach(m => map2d.removeLayer(m)); antennaMarkersMap.clear();
+        state.antennas.forEach(a => this.createAntenna(a));
+      },
+
+      createAntenna(data) {
+        if (!map2d) return;
+        const marker = L.marker([data.lat, data.lon], {
+          draggable: true,
+          icon: L.divIcon({ html: '<div style="background:#00f0ff; width:24px; height:24px; border-radius:50%; border:2px solid #0b1528; display:flex; align-items:center; justify-content:center; box-shadow:0 0 12px var(--primary); font-size:12px;">📡</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
+        }).addTo(map2d);
+
+        marker.bindPopup(`
+          <div style="color:#050b14; font-family:monospace; font-size:12px;">
+            <b>Служебная Антенна</b><br>ID: ${data.id}<br>
+            <button class="pop-del-btn" onclick="window.deleteMapObject('antenna', ${data.id})">Удалить объект</button>
+          </div>
+        `);
+
+        marker.on('drag', () => debounceRadioHorizon());
+        marker.on('dragend', () => {
+          const pos = marker.getLatLng();
+          const item = state.antennas.find(a => a.id === data.id);
+          if (item) { item.lat = pos.lat; item.lon = pos.lng; }
+          debounceRadioHorizon(); StorageEngine.save();
+        });
+        antennaMarkersMap.set(data.id, marker);
+      },
+
+      renderJammers() {
+        if (!map2d) return;
+        ewMarkersMap.forEach(m => map2d.removeLayer(m)); ewMarkersMap.clear();
+        ewCirclesMap.forEach(c => map2d.removeLayer(c)); ewCirclesMap.clear();
+        state.enemyJammerStations.forEach(j => this.createJammer(j));
+      },
+
+      createJammer(data) {
+        if (!map2d) return;
+        const marker = L.marker([data.lat, data.lon], {
+          draggable: true,
+          icon: L.divIcon({ html: '<div style="background:#ff003c; width:24px; height:24px; border-radius:4px; border:2px solid #fff; display:flex; align-items:center; justify-content:center; box-shadow:0 0 12px var(--danger); font-size:12px;">⚡</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
+        }).addTo(map2d);
+
+        const circle = L.circle([data.lat, data.lon], {
+          radius: data.radiusKm * 1000, color: '#ff003c', weight: 2, fillColor: '#ff003c', fillOpacity: 0.15, dashArray: '5, 5'
+        }).addTo(map2d);
+
+        marker.bindPopup(`
+          <div style="color:#050b14; font-family:monospace; font-size:12px;">
+            <b>Позиция РЭБ</b><br>Радиус: ${data.radiusKm} км<br>
+            <button class="pop-del-btn" onclick="window.deleteMapObject('ew', ${data.id})">Удалить объект</button>
+          </div>
+        `);
+
+        marker.on('drag', () => circle.setLatLng(marker.getLatLng()));
+        marker.on('dragend', () => {
+          const pos = marker.getLatLng();
+          const item = state.enemyJammerStations.find(j => j.id === data.id);
+          if (item) { item.lat = pos.lat; item.lon = pos.lng; }
+          circle.setLatLng(pos); StorageEngine.save();
+        });
+        ewMarkersMap.set(data.id, marker); ewCirclesMap.set(data.id, circle);
+      },
+
+      addWaypoint(coord) {
+        if (state.route.length === 0) state.route.push({ ...state.start });
+        state.route.push(coord);
+        
+        if (map2d) {
+          const marker = L.circleMarker([coord.lat, coord.lon], { radius: 5, color: '#0b1528', fillColor: '#00f0ff', fillOpacity: 1, weight: 2 }).addTo(map2d);
+          wpMarkers2d.push(marker);
+        }
+        
+        this.updateLineRenders(); this.recalcRouteMetadata(); StorageEngine.save();
+      },
+
+      updateLineRenders() {
+        if (map2d && routePolyline2d) {
+          routePolyline2d.setLatLngs(state.route.map(p => [p.lat, p.lon]));
+        }
+        if (!yandexMap) return;
+        if (yandexRoutePolyline) yandexMap.geoObjects.remove(yandexRoutePolyline);
+        if (state.route.length >= 2) {
+          yandexRoutePolyline = new ymaps.Polyline(state.route.map(p => [p.lat, p.lon]), {}, { strokeColor: "#00f0ff", strokeWidth: 3, strokeOpacity: 0.5 });
+          yandexMap.geoObjects.add(yandexRoutePolyline);
+        }
+      },
+
+      recalcRouteMetadata() {
+        let total = 0;
+        for (let i = 0; i < state.route.length - 1; i++) {
+          total += NavigationMath.distanceKm(state.route[i], state.route[i+1]);
+        }
+        state.totalDistance = total;
+        DOM.wpCount.textContent = Math.max(0, state.route.length - 1);
+        DOM.totalDist.textContent = `${total.toFixed(2)} км`;
+      },
+
+      updateRadioHorizonGraphics() {
+        if (!map2d) return;
+        const uavPos = state.isSimulating ? state.position : state.start;
+        const activeAntenna = NavigationMath.getClosestAntenna(uavPos);
+
+        if (state.isStealthMode || !activeAntenna) {
+          linkLine2d.setLatLngs([]); conePolyline1.setLatLngs([]); conePolyline2.setLatLngs([]); horizonArc2d.setLatLngs([]);
+          if (map2d.hasLayer(distanceTooltipMarker)) map2d.removeLayer(distanceTooltipMarker);
+          DOM.hudLos.textContent = !activeAntenna ? 'НЕТ АНТЕННЫ' : 'МАСКИРОВКА';
+          return;
+        }
+
+        const distanceKm = NavigationMath.distanceKm(activeAntenna, uavPos);
+        linkLine2d.setLatLngs([[activeAntenna.lat, activeAntenna.lon], [uavPos.lat, uavPos.lon]]);
+
+        const isRadioBlocked = (distanceKm > 9.5 && state.currentAlt < 150);
+        linkLine2d.setStyle({ color: isRadioBlocked ? 'var(--danger)' : '#ffb700' });
+
+        distanceTooltipMarker.setLatLng([(activeAntenna.lat + uavPos.lat)/2, (activeAntenna.lon + uavPos.lon)/2]);
+        const displayStr = distanceKm < 1 ? `${Math.floor(distanceKm * 1000)} м` : `${distanceKm.toFixed(2)} км`;
+        
+        if (distanceTooltipMarker._icon) distanceTooltipMarker._icon.innerHTML = displayStr;
+        else distanceTooltipMarker.options.icon.options.html = displayStr;
+        
+        if (!map2d.hasLayer(distanceTooltipMarker)) distanceTooltipMarker.addTo(map2d);
+        DOM.hudLos.textContent = isRadioBlocked ? 'БЛОК LOS ⚠️' : displayStr;
+
+        const headingToUav = NavigationMath.heading(activeAntenna, uavPos);
+        const angleLeft = headingToUav - 20; const angleRight = headingToUav + 20;
+
+        const getCoord = (origin, heading, dist) => {
+          const rad = GEO.toRad(heading);
+          return { lat: origin.lat + (dist * Math.cos(rad)) / GEO.kmPerDegLat, lon: origin.lon + (dist * Math.sin(rad)) / GEO.kmPerDegLon(origin.lat) };
+        };
+
+        const pLeft = getCoord(activeAntenna, angleLeft, distanceKm);
+        const pRight = getCoord(activeAntenna, angleRight, distanceKm);
+
+        conePolyline1.setLatLngs([[activeAntenna.lat, activeAntenna.lon], [pLeft.lat, pLeft.lon]]);
+        conePolyline2.setLatLngs([[activeAntenna.lat, activeAntenna.lon], [pRight.lat, pRight.lon]]);
+
+        const arcPoints = [];
+        for (let h = angleLeft; h <= angleRight; h += 4) {
+          const pt = getCoord(activeAntenna, h, distanceKm); arcPoints.push([pt.lat, pt.lon]);
+        }
+        horizonArc2d.setLatLngs(arcPoints);
+      }
+    };
+
+    const NavigationMath = {
+      distanceKm(p1, p2) {
+        const dLat = p2.lat - p1.lat; const dLon = p2.lon - p1.lon;
+        return Math.sqrt(Math.pow(dLat * GEO.kmPerDegLat, 2) + Math.pow(dLon * GEO.kmPerDegLon((p1.lat + p2.lat) / 2), 2));
+      },
+      heading(from, to) {
+        const x = (to.lon - from.lon) * GEO.kmPerDegLon((from.lat + to.lat) / 2);
+        const y = (to.lat - from.lat) * GEO.kmPerDegLat;
+        return (GEO.toDeg(Math.atan2(x, y)) + 360) % 360;
+      },
+      getClosestAntenna(uavPos) {
+        if (state.antennas.length === 0) return null;
+        let closest = state.antennas[0]; let minDist = this.distanceKm(uavPos, closest);
+        for (let i = 1; i < state.antennas.length; i++) {
+          let d = this.distanceKm(uavPos, state.antennas[i]);
+          if (d < minDist) { minDist = d; closest = state.antennas[i]; }
+        }
+        return closest;
+      }
+    };
+
+    const SimulationEngine = {
+      timerId: null,
+      rafId: null,
+      lastGsMs: 0,
+      lastDrain: 1.0,
+      lastJamState: false,
+
+      start() {
+        if (state.route.length < 2) return UIManager.log('Ошибка: Маршрутный лист пуст.', 'error');
+        if (state.isSimulating) return;
+
+        UIManager.log('Вылет борта. Навигационные системы запущены.', 'success');
+        state.isSimulating = true; state.running = true; state.paused = false; state.isRtlActive = false;
+        state.currentWpIdx = 1; state.battery = 100; state.currentAlt = 0;
+        
+        state.position = { lat: state.route[0].lat, lon: state.route[0].lon }; 
+        state.currentGForce = 1.0;
+        actualTrackCoords = [];
+
+        if (map2d) {
+          if (uavMarker2d) map2d.removeLayer(uavMarker2d);
+          uavMarker2d = L.marker([state.position.lat, state.position.lon], {
+            icon: L.divIcon({ html: '<div id="renderPlane" style="font-size:26px; color:#ff003c; font-weight:bold; transition:transform 0.1s linear;">✈️</div>', iconSize: [26, 26], iconAnchor: [13, 13] })
+          }).addTo(map2d);
+        }
+
+        if (yandexMap) {
+          if (yandexUavPlacemark) yandexMap.geoObjects.remove(yandexUavPlacemark);
+          yandexUavPlacemark = new ymaps.Placemark([state.position.lat, state.position.lon], {}, {
+            iconLayout: 'default#imageWithContent',
+            iconImageHref: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="%2300ff66"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>',
+            iconImageSize: [36, 36], iconImageOffset: [-18, -18],
+            iconContentLayout: ymaps.templateLayoutFactory.createClass('<div id="yandexRotator" style="width:36px; height:36px;"></div>')
+          });
+          yandexMap.geoObjects.add(yandexUavPlacemark);
+        }
+
+        const dt = 0.1; 
+        this.timerId = setInterval(() => {
+          if (state.running && !state.paused) this.step(dt);
+        }, dt * 1000);
+
+        this.updateAnimateLoop();
+      },
+
+      step(dtSec) {
+        if (state.currentWpIdx >= state.route.length && !state.isRtlActive) {
+          this.activateRtl();
+        }
+
+        // Если активен RTL и установлена точка посадки — летим туда, иначе на точку взлета
+        const target = state.isRtlActive ? (state.land || state.start) : state.route[state.currentWpIdx];
+        if (!target) return;
+
+        const distToTarget = NavigationMath.distanceKm(state.position, target);
+        
+        if (distToTarget * 1000 < 15) { 
+          if (state.isRtlActive) {
+            UIManager.log('Посадка в автоматическом режиме завершена успешно.', 'success');
+            this.stop(); return;
+          } else {
+            state.currentWpIdx++;
+            UIManager.log(`Точка WP ${state.currentWpIdx - 1} пройдена. Держим курс на парную метку.`, 'info');
+            return;
+          }
+        }
+
+        const lzpHeading = NavigationMath.heading(state.position, target);
+        const tasMs = state.settings.speed / 3.6;
+        const windSpdMs = state.wind.speed;
+        const trackRad = GEO.toRad(lzpHeading);
+        const windAngle = GEO.toRad(state.wind.dir + 180) - trackRad;
+
+        const sinWca = (windSpdMs / tasMs) * Math.sin(windAngle);
+        if (Math.abs(sinWca) >= 1) { 
+          UIManager.log('Предельный vector сноса ветра! Ураганный срыв потока.', 'error'); 
+          this.stop(); return; 
+        }
+
+        const wcaRad = Math.asin(sinWca);
+        const headingDeg = (lzpHeading + GEO.toDeg(wcaRad) + 360) % 360;
+        const gsMs = tasMs * Math.cos(wcaRad) + windSpdMs * Math.cos(windAngle);
+
+        this.lastGsMs = gsMs;
+
+        if (state.currentAlt < state.settings.altitude) {
+          state.currentAlt = Math.min(state.settings.altitude, state.currentAlt + (25 * dtSec));
+        }
+
+        let isUnderJammer = false;
+        for (let station of state.enemyJammerStations) {
+          if (NavigationMath.distanceKm(state.position, station) <= station.radiusKm) {
+            isUnderJammer = true; break;
+          }
+        }
+        this.lastJamState = isUnderJammer;
+        state.currentGForce = distToTarget < 0.3 ? Math.min(3.5, 1.0 + (state.settings.speed / 70)) : Math.max(1.0, state.currentGForce - 0.05);
+        
+        const totalCapacitySec = state.settings.maxBatteryMin * 60;
+        let drainModifier = 1.0; 
+        if (state.currentAlt < state.settings.altitude) drainModifier *= 1.5;
+        if (isUnderJammer) drainModifier *= 1.4;
+        this.lastDrain = drainModifier;
+
+        state.battery = Math.max(0, state.battery - (dtSec / totalCapacitySec) * 100 * drainModifier);
+
+        const maxStepKm = (gsMs * dtSec) / 1000;
+        const ratio = distToTarget > 0 ? (maxStepKm / distToTarget) : 0;
+        
+        state.position.lat += (target.lat - state.position.lat) * Math.min(1, ratio);
+        state.position.lon += (target.lon - state.position.lon) * Math.min(1, ratio);
+
+        if (map2d && uavMarker2d) {
+          uavMarker2d.setLatLng([state.position.lat, state.position.lon]);
+          actualTrackCoords.push([state.position.lat, state.position.lon]);
+          actualTrackPolyline2d.setLatLngs(actualTrackCoords);
+        }
+
+        const planeEl = $('renderPlane');
+        if (planeEl) planeEl.style.transform = `rotate(${headingDeg - 90}deg)`;
+
+        MapManager.updateRadioHorizonGraphics();
+
+        if (yandexMap && yandexUavPlacemark) {
+          yandexUavPlacemark.geometry.setCoordinates([state.position.lat, state.position.lon]);
+          const overlay = yandexUavPlacemark.overlay;
+          if (overlay) {
+            const el = overlay.getLayoutSync().getParentElement();
+            if (el) {
+              const img = el.querySelector('svg') || el.querySelector('img');
+              if (img) img.style.transform = `rotate(${headingDeg}deg)`;
+            }
+          }
+        }
+
+        DOM.compassRose.style.transform = `rotate(${-headingDeg}deg)`;
+        DOM.compassArrow.style.transform = `rotate(${lzpHeading - headingDeg}deg)`;
+
+        if (state.battery <= 0) { 
+          UIManager.log('Критический сбой: Энергия на нулю. Навигация потеряна.', 'error'); 
+          this.stop(); 
+        }
+      },
+
+      updateAnimateLoop() {
+        if (!state.isSimulating) return;
+        UIManager.updateUI(this.lastGsMs, this.lastDrain, this.lastJamState);
+        this.rafId = requestAnimationFrame(() => this.updateAnimateLoop());
+      },
+
+      activateRtl() { state.isRtlActive = true; DOM.hudStatus.textContent = 'RTL_ARMED'; },
+      togglePause() { if (state.isSimulating) state.paused = !state.paused; },
+      
+      stop() {
+        if (this.timerId) { clearInterval(this.timerId); this.timerId = null; }
+        if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = null; }
+        state.isSimulating = false; state.running = false; state.paused = false; state.isRtlActive = false;
+        if (map2d && uavMarker2d) map2d.removeLayer(uavMarker2d); uavMarker2d = null;
+        if (map2d && map2d.hasLayer(distanceTooltipMarker)) map2d.removeLayer(distanceTooltipMarker);
+        DOM.btnPause.disabled = true; DOM.glitchIndicator.style.display = 'none';
+        DOM.hudStatus.textContent = 'STANDBY'; DOM.hudWp.textContent = 'NONE';
+        DOM.batteryAlarm.style.display = 'none';
+        UIManager.updateUI(0);
+      }
+    };
+
+    window.deleteMapObject = function(type, id) {
+      if (type === 'antenna') {
+        state.antennas = state.antennas.filter(a => a.id !== id);
+        const marker = antennaMarkersMap.get(id);
+        if (marker && map2d) map2d.removeLayer(marker);
+        antennaMarkersMap.delete(id);
+        UIManager.log(`Антенна ID ${id} удалена из тактической сети.`, 'warn');
+      } else if (type === 'ew') {
+        state.enemyJammerStations = state.enemyJammerStations.filter(j => j.id !== id);
+        const marker = ewMarkersMap.get(id);
+        const circle = ewCirclesMap.get(id);
+        if (map2d) {
+          if (marker) map2d.removeLayer(marker);
+          if (circle) map2d.removeLayer(circle);
+        }
+        ewMarkersMap.delete(id);
+        ewCirclesMap.delete(id);
+        UIManager.log(`Позиция РЭБ ID ${id} подавлена и удалена с карты.`, 'success');
+      }
+      debounceRadioHorizon();
+      StorageEngine.save();
+    };
+
+    const UIManager = {
+      initEvents() {
+        DOM.btnSetHome.addEventListener('click', () => this.setPlacementMode('home'));
+        DOM.btnSetLand.addEventListener('click', () => this.setPlacementMode('land'));
+        DOM.btnSetAntenna.addEventListener('click', () => this.setPlacementMode('antenna'));
+        DOM.btnSetEw.addEventListener('click', () => this.setPlacementMode('ew'));
+        DOM.btnDraw.addEventListener('click', () => this.toggleDrawMode());
+        DOM.btnClearRoute.addEventListener('click', () => this.clearRoute());
+        DOM.btnStart.addEventListener('click', () => SimulationEngine.start());
+        DOM.btnPause.addEventListener('click', () => SimulationEngine.togglePause());
+        DOM.btnStop.addEventListener('click', () => SimulationEngine.stop());
+        DOM.btnStealth.addEventListener('click', () => this.toggleStealthMode());
+        DOM.btnFetchWind.addEventListener('click', () => this.fetchWindFromServer());
+        DOM.btnManualWind.addEventListener('click', () => DOM.manualWindModal.style.display = 'flex');
+        DOM.btnOpenManual.addEventListener('click', () => DOM.manualModal.style.display = 'flex');
+        DOM.btnCloseManual.addEventListener('click', () => DOM.manualModal.style.display = 'none');
+        DOM.btnCancelWind.addEventListener('click', () => DOM.manualWindModal.style.display = 'none');
+        DOM.btnSaveWind.addEventListener('click', () => this.saveManualWind());
+        
+        DOM.btnLoadKml.addEventListener('click', () => DOM.kmlFileInput.click());
+        DOM.kmlFileInput.addEventListener('change', (e) => this.handleKmlUpload(e));
+
+        const updateInputs = () => {
+          state.settings.speed = parseFloat(DOM.inpTas.value) || 130;
+          state.settings.altitude = parseFloat(DOM.inpAlt.value) || 300;
+          state.settings.maxBatteryMin = parseFloat(DOM.inpMaxBat.value) || 35;
+          StorageEngine.save(); MapManager.updateLineRenders(); this.updateUI(0);
+        };
+        DOM.inpMaxBat.addEventListener('change', updateInputs);
+        DOM.inpTas.addEventListener('change', updateInputs);
+        DOM.inpAlt.addEventListener('change', updateInputs);
+      },
+
+      setPlacementMode(type) {
+        if (state.isDrawMode && type) this.toggleDrawMode();
+        state.placementMode = (state.placementMode === type) ? null : type;
+        DOM.btnSetHome.className = state.placementMode === 'home' ? 'active' : '';
+        DOM.btnSetLand.className = state.placementMode === 'land' ? 'active' : 'sec';
+        DOM.btnSetAntenna.className = state.placementMode === 'antenna' ? 'active' : '';
+        DOM.btnSetEw.className = state.placementMode === 'ew' ? 'active' : '';
+      },
+
+      toggleDrawMode() {
+        state.isDrawMode = !state.isDrawMode;
+        if (state.isDrawMode) this.setPlacementMode(null);
+        DOM.btnDraw.textContent = state.isDrawMode ? '🔒 МАРШРУТ ЗАПЕРТ' : '✏️ СЕТКА МАРШРУТА';
+        DOM.btnDraw.className = state.isDrawMode ? 'active' : '';
+      },
+
+      clearRoute() {
+        SimulationEngine.stop(); state.route = [];
+        if (map2d) {
+          wpMarkers2d.forEach(m => map2d.removeLayer(m));
+        }
+        wpMarkers2d = [];
+        MapManager.updateLineRenders(); MapManager.recalcRouteMetadata(); MapManager.updateRadioHorizonGraphics(); StorageEngine.save();
+      },
+
+      toggleStealthMode() {
+        state.isStealthMode = !state.isStealthMode;
+        DOM.btnStealth.textContent = state.isStealthMode ? '⚡ АКТИВЕН СТЕЛС (РАДИОМОЛЧАНИЕ)' : '🚫 РАДИОМОЛЧАНИЕ (STEALTH)';
+        DOM.btnStealth.className = state.isStealthMode ? 'pri' : 'dng';
+        MapManager.updateRadioHorizonGraphics();
+      },
+
+      handleKmlUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const content = e.target.result;
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(content, "text/xml");
+            const coordElements = xmlDoc.getElementsByTagName("coordinates");
+
+            if (coordElements.length === 0) {
+              throw new Error("В файле не найдены теги <coordinates>.");
+            }
+
+            this.clearRoute();
+            let parsedPointsCount = 0;
+
+            for (let i = 0; i < coordElements.length; i++) {
+              const rawStr = coordElements[i].textContent.trim();
+              const chunks = rawStr.split(/\s+/);
+
+              chunks.forEach(chunk => {
+                const parts = chunk.split(',');
+                if (parts.length >= 2) {
+                  const lon = parseFloat(parts[0]);
+                  const lat = parseFloat(parts[1]);
+                  
+                  if (!isNaN(lat) && !isNaN(lon)) {
+                    if (state.route.length === 0) {
+                      state.start = { lat, lon };
+                      state.position = { lat, lon };
+                      homeMarker.setLatLng([lat, lon]);
+                      if (yandexMap) yandexMap.setCenter([lat, lon]);
+                      state.route.push({ lat, lon });
+                    } else {
+                      state.route.push({ lat, lon });
+                      if (map2d) {
+                        const marker = L.circleMarker([lat, lon], { radius: 5, color: '#0b1528', fillColor: '#00f0ff', fillOpacity: 1, weight: 2 }).addTo(map2d);
+                        wpMarkers2d.push(marker);
+                      }
+                    }
+                    parsedPointsCount++;
+                  }
+                }
+              });
+            }
+
+            if (parsedPointsCount > 0) {
+              MapManager.updateLineRenders();
+              MapManager.recalcRouteMetadata();
+              debounceRadioHorizon();
+              StorageEngine.save();
+              this.log(`Успешный импорт KML задания. Загружено точек: ${parsedPointsCount}.`, 'success');
+            } else {
+              this.log(`Не удалось извлечь валидные координаты из KML файла.`, 'error');
+            }
+
+          } catch (err) {
+            this.log(`Ошибка чтения KML: ${err.message}`, 'error');
+          }
+        };
+        reader.readAsText(file);
+        DOM.kmlFileInput.value = ""; // сброс инпута
+      },
+
+      saveManualWind() {
+        state.wind.speed = parseFloat(DOM.manualWindSpd.value) || 0;
+        state.wind.dir = parseInt(DOM.manualWindDir.value) || 0;
+        DOM.manualWindModal.style.display = 'none'; StorageEngine.save(); this.updateUI(0);
+        
+        const getWindDirectionText = (deg) => {
+          const d = (deg % 360 + 360) % 360;
+          if (d >= 337.5 || d < 22.5)   return 'северный';
+          if (d >= 22.5  && d < 67.5)   return 'северо-восточный';
+          if (d >= 67.5  && d < 112.5)  return 'восточный';
+          if (d >= 112.5 && d < 157.5)  return 'юго-восточный';
+          if (d >= 157.5 && d < 202.5)  return 'южный';
+          if (d >= 202.5 && d < 247.5)  return 'юго-западный';
+          if (d >= 247.5 && d < 292.5)  return 'западный';
+          if (d >= 292.5 && d < 337.5)  return 'северо-западный';
+          return 'неизвестный';
+        };
+        this.log(`Метеоданные установлены вручную: Скорость ${state.wind.speed} м/с, ветер ${getWindDirectionText(state.wind.dir)} (${state.wind.dir}°).`, 'success');
+      },
+
+      async fetchWindFromServer() {
+        DOM.btnFetchWind.disabled = true; DOM.btnFetchWind.textContent = '⏳ Линк...';
+        try {
+          const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${state.start.lat}&longitude=${state.start.lon}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=ms`);
+          if (!res.ok) throw new Error("Сервер погоды вернул ошибку.");
+          const data = await res.json();
+          state.wind.speed = parseFloat(data.current.wind_speed_10m) || 0;
+          state.wind.dir = parseInt(data.current.wind_direction_10m) || 0;
+
+          const getWindDirectionText = (deg) => {
+            const d = (deg % 360 + 360) % 360;
+            if (d >= 337.5 || d < 22.5)   return 'северный';
+            if (d >= 22.5  && d < 67.5)   return 'северо-восточный';
+            if (d >= 67.5  && d < 112.5)  return 'восточный';
+            if (d >= 112.5 && d < 157.5)  return 'юго-восточный';
+            if (d >= 157.5 && d < 202.5)  return 'южный';
+            if (d >= 202.5 && d < 247.5)  return 'юго-западный';
+            if (d >= 247.5 && d < 292.5)  return 'западный';
+            if (d >= 292.5 && d < 337.5)  return 'северо-западный';
+            return 'неизвестный';
+          };
+
+          const dirText = getWindDirectionText(state.wind.dir);
+          this.log(`Метеоданные обновлены со спутника: Скорость ${state.wind.speed.toFixed(1)} м/с, ветер ${dirText} (${state.wind.dir}°).`, 'success');
+          
+          StorageEngine.save(); this.updateUI(0);
+        } catch (e) {
+          this.log(`Ошибка спутникового линка метео: ${e.message}. Используются локальные данные.`, 'warn');
+          state.wind.speed = 3.0; state.wind.dir = 45;
+          this.updateUI(0);
+        } finally {
+          DOM.btnFetchWind.disabled = false; DOM.btnFetchWind.textContent = '🌍 Спутник';
+        }
+      },
+
+      log(text, type = 'info') {
+        const item = document.createElement('div');
+        item.className = `log-item ${type}`;
+        item.textContent = `[LOG ${new Date().toLocaleTimeString()}] ${text}`;
+        DOM.log.appendChild(item); DOM.log.scrollTop = DOM.log.scrollHeight;
+
+        if ('speechSynthesis' in window) {
+          if (type === 'error' || type === 'warn') window.speechSynthesis.cancel();
+          const cleanText = text.replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDC00-\uDFFF]/g, '');
+          const utterance = new SpeechSynthesisUtterance(cleanText);
+          utterance.lang = 'ru-RU'; utterance.rate = 1.1; 
+          window.speechSynthesis.speak(utterance);
+        }
+      },
+
+      updateUI(currentGsMs = 0, currentDrainModifier = 1.0, isUnderJammer = false) {
+        DOM.statusBadge.textContent = state.isSimulating ? (state.paused ? 'ПАУЗА' : 'БОЕВОЙ') : 'STANDBY';
+        DOM.statusBadge.className = state.isSimulating ? (state.paused ? 'badge warn' : 'badge succ') : 'badge';
+        DOM.btnStart.disabled = state.isSimulating; DOM.btnPause.disabled = !state.isSimulating;
+        
+        if (state.isSimulating && !state.isRtlActive) DOM.hudStatus.textContent = state.paused ? 'PAUSED' : 'NAV_ENGAGED';
+        DOM.telBat.textContent = `${Math.floor(state.battery)}%`;
+        
+        const totalCapacitySec = state.settings.maxBatteryMin * 60;
+        const currentRemainingSec = (state.battery / 100) * totalCapacitySec / currentDrainModifier;
+        DOM.telBatTime.textContent = `${String(Math.floor(currentRemainingSec / 60)).padStart(2, '0')}:${String(Math.floor(currentRemainingSec % 60)).padStart(2, '0')}`;
+
+        const glitchFields = [DOM.telAlt, DOM.telGs, DOM.telRssi];
+        if (isUnderJammer && !state.isStealthMode) {
+          DOM.glitchIndicator.style.display = 'inline';
+          glitchFields.forEach(f => f.classList.add('ew-glitch'));
+          if (Math.random() > 0.6) {
+            DOM.telAlt.textContent = `${Math.floor(state.currentAlt + (Math.random() * 40 - 20))} м`;
+            DOM.telGs.textContent = `${((currentGsMs * 3.6) + (Math.random() * 30 - 15)).toFixed(1)} км/ч`;
+          }
+        } else {
+          DOM.glitchIndicator.style.display = 'none';
+          glitchFields.forEach(f => f.classList.remove('ew-glitch'));
+          DOM.telAlt.textContent = `${Math.floor(state.currentAlt)} м`;
+          DOM.telGs.textContent = `${(currentGsMs * 3.6).toFixed(1)} км/ч`;
+        }
+
+        DOM.telGForce.textContent = `${state.currentGForce.toFixed(1)} G`;
+
+        const activeAntenna = NavigationMath.getClosestAntenna(state.isSimulating ? state.position : state.start);
+        let rssi = 0;
+        if (activeAntenna) {
+          const distAntennaKm = NavigationMath.distanceKm(activeAntenna, state.isSimulating ? state.position : state.start);
+          rssi = Math.max(0, Math.floor(100 - (distAntennaKm / 11) * 100));
+          if (isUnderJammer && !state.isStealthMode) rssi = Math.max(2, Math.floor(rssi * 0.15)); 
+        }
+        if (state.isStealthMode || !activeAntenna) rssi = 0; 
+
+        DOM.telRssi.textContent = state.isStealthMode ? 'SILENT' : (!activeAntenna ? 'NO LINK' : `${rssi}%`);
+        DOM.telRssi.style.color = rssi < 25 ? 'var(--danger)' : (rssi < 60 ? 'var(--warn)' : 'var(--success)');
+        DOM.compassWind.textContent = `W: ${state.wind.dir}°`;
+        DOM.hudWp.textContent = state.isRtlActive ? 'RTL BASE' : `WP ${state.currentWpIdx}`;
+
+        DOM.batteryAlarm.style.display = currentDrainModifier > 1.15 ? 'block' : 'none';
+        if(currentDrainModifier > 1.15) {
+          DOM.alarmTip.textContent = state.currentAlt < state.settings.altitude ? "НАБОР ЭШЕЛОНА" : "АКТИВНОЕ ПОДАВЛЕНИЕ РЭБ";
+        }
+      }
+    };
+
+    const StorageEngine = {
+      save() {
+        try {
+          const payload = { start: state.start, land: state.land, antennas: state.antennas, enemyJammerStations: state.enemyJammerStations, route: state.route, settings: state.settings, wind: state.wind };
+          const encrypted = CryptoEngine.encrypt(payload);
+          localStorage.setItem('kosir_nav_v3_encrypted', encrypted);
+        } catch (e) {
+          console.error("Критическая ошибка локальной памяти", e);
+        }
+      },
+      load() {
+        try {
+          const raw = localStorage.getItem('kosir_nav_v3_encrypted');
+          if (!raw) return;
+          const cache = CryptoEngine.decrypt(raw);
+          if (!cache) return;
+          if (cache.start) { state.start = cache.start; state.position = { ...cache.start }; }
+          if (cache.land) state.land = cache.land;
+          if (cache.antennas) state.antennas = cache.antennas;
+          if (cache.enemyJammerStations) state.enemyJammerStations = cache.enemyJammerStations;
+          if (cache.settings) {
+            state.settings = cache.settings;
+            DOM.inpTas.value = cache.settings.speed; DOM.inpAlt.value = cache.settings.altitude; DOM.inpMaxBat.value = cache.settings.maxBatteryMin || 35;
+          }
+          if (cache.wind) state.wind = cache.wind;
+          if (cache.route && cache.route.length > 0) {
+            state.route = cache.route;
+          }
+        } catch (e) {
+          console.error("Ошибка извлечения структуры данных", e);
+        }
+      }
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      StorageEngine.load();
+      MapManager.init();
+      
+      if (window.ymaps) {
+        ymaps.ready(() => {
+          try {
+            yandexMap = new ymaps.Map('map3d', { center: [state.start.lat, state.start.lon], zoom: 13, type: 'yandex#hybrid', controls: [] });
+            MapManager.updateLineRenders();
+            MapManager.renderLandMarker();
+          } catch (err) { console.error("Яндекс.Карты недоступны.", err); }
+        });
+      } else {
+        console.warn("Скрипт Яндекс.Карт заблокирован или недоступен.");
+      }
+      
+      if (map2d) {
+        if (state.start) homeMarker.setLatLng([state.start.lat, state.start.lon]);
+        if (state.route.length > 0) {
+          state.route.forEach((coord, i) => {
+            if (i === 0) return;
+            wpMarkers2d.push(L.circleMarker([coord.lat, coord.lon], { radius: 5, color: '#0b1528', fillColor: '#00f0ff', fillOpacity: 1, weight: 2 }).addTo(map2d));
+          });
+        }
+        MapManager.renderAntennas();
+        MapManager.renderJammers();
+        MapManager.renderLandMarker();
+        MapManager.updateLineRenders();
+        MapManager.updateRadioHorizonGraphics();
+      }
+      
+      MapManager.recalcRouteMetadata();
+      UIManager.initEvents();
+      UIManager.updateUI(0);
+      UIManager.log('Ядро KOSIR запущенно. Навигация готова к вылету.', 'success');
+    });
+  </script>
+</body>
+</html>
